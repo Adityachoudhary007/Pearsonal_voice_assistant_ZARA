@@ -1,30 +1,36 @@
-
 @echo off
+setlocal
+
+where adb >nul 2>&1
+if errorlevel 1 (
+    echo ADB executable not found in PATH. Skipping Android device setup.
+    exit /b 0
+)
+
+if not defined ADB_PORT set ADB_PORT=5555
+
 echo Disconnecting old connections...
 adb disconnect
-echo Setting up connected device
-adb tcpip 5555
-echo Waiting for device to initialize
-timeout 3
-FOR /F "tokens=2" %%G IN ('adb shell ip addr show wlan0 ^|find "inet "') DO set ipfull=%%G
-FOR /F "tokens=1 delims=/" %%G in ("%ipfull%") DO set ip=%%G
-echo Connecting to device with IP %ip%...
-adb connect %ip%
 
-@echo off
+if defined DEVICE_IP (
+    echo Connecting to configured device %DEVICE_IP%:%ADB_PORT%...
+    adb connect %DEVICE_IP%:%ADB_PORT%
+    exit /b 0
+)
 
-rem Set the IP address of your Android device
-set DEVICE_IP=192.0.0.4
+echo Setting up USB-connected device for ADB over Wi-Fi...
+adb tcpip %ADB_PORT%
+timeout /t 3 /nobreak >nul
 
-rem Set the port number for ADB
-set ADB_PORT=5555
+set ip=
+for /f "tokens=2" %%G in ('adb shell ip addr show wlan0 2^>nul ^| find "inet "') do set ipfull=%%G
+if defined ipfull (
+    for /f "tokens=1 delims=/" %%G in ("%ipfull%") do set ip=%%G
+)
 
-rem Set the path to the ADB executable
-set ADB_PATH="adb"
-
-rem Restart the ADB server
-%ADB_PATH% kill-server
-%ADB_PATH% start-server
-
-rem Connect to the Android device over Wi-Fi
-%ADB_PATH% connect %DEVICE_IP%:%ADB_PORT%
+if defined ip (
+    echo Connecting to device with IP %ip%:%ADB_PORT%...
+    adb connect %ip%:%ADB_PORT%
+) else (
+    echo No ADB device IP detected. Set DEVICE_IP env var or connect via USB.
+)

@@ -1,98 +1,112 @@
-import pyttsx3
-import speech_recognition as sr
 import eel
-import time
-def speak(text):
-    text = str(text)
-    engine = pyttsx3.init('sapi5')
-    voices = engine.getProperty('voices') 
-    engine.setProperty('voice', voices[1].id)
-    engine.setProperty('rate', 174)
-    eel.DisplayMessage(text)
-    engine.say(text)
-    eel.receiverText(text)
-    engine.runAndWait()
+
+from engine.brain import ask_zara
+from engine.db import (
+    add_contact,
+    add_sys_command,
+    add_web_command,
+    clear_history,
+    get_all_settings,
+    get_recent_history,
+    set_setting,
+)
+from engine.voice import listen_voice, safe_eel_call, speak, stop_speaking
 
 
-def takecommand():
+def takecommand() -> str:
+    return listen_voice()
 
-    r = sr.Recognizer()
 
-    with sr.Microphone() as source:
-        print('listening....')
-        eel.DisplayMessage('listening....')
-        r.pause_threshold = 1
-        r.adjust_for_ambient_noise(source)
-        
-        audio = r.listen(source, 10, 6)
+@eel.expose
+def stopSpeaking() -> None:
+    stop_speaking()
 
-    try:
-        print('recognizing')
-        eel.DisplayMessage('recognizing....')
-        query = r.recognize_google(audio, language='en-in')
-        print(f"user said: {query}")
-        eel.DisplayMessage(query)
-        time.sleep(2)
-       
-    except Exception as e:
-        return ""
-    
-    return query.lower()
+
+@eel.expose
+def getChatHistory():
+    return get_recent_history(limit=30)
+
+
+@eel.expose
+def clearChatHistory() -> bool:
+    clear_history()
+    return True
+
+
+@eel.expose
+def getSettings():
+    from engine import config
+
+    saved = get_all_settings()
+    return {
+        "ai_provider": saved.get("ai_provider", config.AI_PROVIDER),
+        "ai_model": saved.get("ai_model", ""),
+        "tts_engine": saved.get("tts_engine", config.TTS_ENGINE),
+        "edge_voice": saved.get("edge_voice", config.EDGE_TTS_VOICE),
+        "face_auth_enabled": saved.get("face_auth_enabled", "true" if config.ENABLE_FACE_AUTH else "false"),
+        "has_gemini_key": bool(saved.get("gemini_api_key") or config.GEMINI_API_KEY),
+        "has_groq_key": bool(saved.get("groq_api_key") or config.GROQ_API_KEY),
+        "has_openai_key": bool(saved.get("openai_api_key") or config.OPENAI_API_KEY),
+    }
+
+
+@eel.expose
+def saveSettings(payload: dict) -> bool:
+    if not isinstance(payload, dict):
+        return False
+
+    for key in ("ai_provider", "ai_model", "tts_engine", "edge_voice", "face_auth_enabled"):
+        if key in payload and payload[key] is not None:
+            set_setting(key, str(payload[key]).strip())
+
+    # Only overwrite API keys if the user entered a non-empty value
+    for key in ("gemini_api_key", "groq_api_key", "openai_api_key"):
+        val = (payload.get(key) or "").strip()
+        if val:
+            set_setting(key, val)
+
+    return True
+
+
+@eel.expose
+def addQuickContact(name: str, phone: str) -> bool:
+    if not name.strip() or not phone.strip():
+        return False
+    add_contact(name, phone)
+    return True
+
+
+@eel.expose
+def addQuickShortcut(kind: str, name: str, target: str) -> bool:
+    if not name.strip() or not target.strip():
+        return False
+    if kind == "app":
+        add_sys_command(name, target)
+    else:
+        add_web_command(name, target)
+    return True
+
 
 @eel.expose
 def allCommands(message=1):
-
     if message == 1:
-        query = takecommand()
-        print(query)
-        eel.senderText(query)
+        query = listen_voice()
     else:
-        query = message
-        eel.senderText(query)
+        query = str(message).strip()
+
+    if not query:
+        speak("I didn't catch that. Please try again.")
+        safe_eel_call("ShowHood")
+        return
+
+    print(f"Command query: {query}")
+    safe_eel_call("senderText", query)
+
     try:
-
-        if "open" in query:
-            from engine.features import openCommand
-            openCommand(query)
-        elif "on youtube" in query:
-            from engine.features import PlayYoutube
-            PlayYoutube(query)
-        
-        elif "send message" in query or "phone call" in query or "video call" in query:
-            from engine.features import findContact, whatsApp, makeCall, sendMessage
-            contact_no, name = findContact(query)
-            if(contact_no != 0):
-                speak("Which mode you want to use whatsapp or mobile")
-                preferance = takecommand()
-                print(preferance)
-
-                if "mobile" in preferance:
-                    if "send message" in query or "send sms" in query: 
-                        speak("what message to send")
-                        message = takecommand()
-                        sendMessage(message, contact_no, name)
-                    elif "phone call" in query:
-                        makeCall(name, contact_no)
-                    else:
-                        speak("please try again")
-                elif "whatsapp" in preferance:
-                    message = ""
-                    if "send message" in query:
-                        message = 'message'
-                        speak("what message to send")
-                        query = takecommand()
-                                        
-                    elif "phone call" in query:
-                        message = 'call'
-                    else:
-                        message = 'video call'
-                                        
-                    whatsApp(contact_no, query, message, name)
-
-        else:
-            from engine.features import chatBot
-            chatBot(query)
-    except:
-        print("error")
-    
-    eel.ShowHood()
+        reply = ask_zara(query)
+        speak(reply)
+    except Exception as exc:
+        print(f"Error handling command '{query}': {exc}")
+        speak("Sorry, something went wrong while processing that request.")
+    finally:
+        safe_eel_call("ShowHood")

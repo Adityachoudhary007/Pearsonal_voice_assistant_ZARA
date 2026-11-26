@@ -1,56 +1,228 @@
 import csv
+import os
 import sqlite3
+from contextlib import contextmanager
+from typing import Optional
 
-con = sqlite3.connect("zara.db")
-cursor = con.cursor()
-
-# query = "CREATE TABLE IF NOT EXISTS sys_command(id integer primary key, name VARCHAR(100), path VARCHAR(1000))"
-# cursor.execute(query)
-
-# query = "INSERT INTO sys_command VALUES (null,'Android Studio', 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Android Studio.exe')"
-# cursor.execute(query)
-# con.commit()
-
-# query = "CREATE TABLE IF NOT EXISTS web_command(id integer primary key, name VARCHAR(100), url VARCHAR(1000))"
-# cursor.execute(query)
-
-# query = "INSERT INTO web_command VALUES (null,'youtube', 'https://www.youtube.com/')"
-# cursor.execute(query)
-# con.commit()
+from engine.config import DB_PATH
 
 
-# testing module
-# app_name = "android studio"
-# cursor.execute('SELECT path FROM sys_command WHERE name IN (?)', (app_name,))
-# results = cursor.fetchall()
-# print(results[0][0])
+@contextmanager
+def get_connection(db_path: str = DB_PATH):
+    """Yield a SQLite connection and guarantee it closes on exit."""
+    con = sqlite3.connect(db_path, check_same_thread=False)
+    try:
+        yield con
+    finally:
+        con.close()
 
-# Create a table with the desired columns
-# cursor.execute('''CREATE TABLE IF NOT EXISTS contacts (id integer primary key, name VARCHAR(200), mobile_no VARCHAR(255), email VARCHAR(255) NULL)''')
+
+def init_db(db_path: str = DB_PATH) -> None:
+    """Ensure all required tables exist and seed default web shortcuts."""
+    with get_connection(db_path) as con:
+        cursor = con.cursor()
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sys_command (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name VARCHAR(100) UNIQUE,
+                path VARCHAR(1000)
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS web_command (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name VARCHAR(100) UNIQUE,
+                url VARCHAR(1000)
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS contacts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name VARCHAR(200),
+                mobile_no VARCHAR(255),
+                email VARCHAR(255) NULL
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                role VARCHAR(20) NOT NULL,
+                content TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                key VARCHAR(100) PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
+
+        cursor.execute("SELECT COUNT(*) FROM web_command")
+        if cursor.fetchone()[0] == 0:
+            default_urls = [
+                ("youtube", "https://www.youtube.com/"),
+                ("google", "https://www.google.com/"),
+                ("github", "https://github.com/"),
+            ]
+            cursor.executemany(
+                "INSERT OR IGNORE INTO web_command (name, url) VALUES (?, ?)",
+                default_urls,
+            )
+
+        con.commit()
 
 
-# Specify the column indices you want to import (0-based index)
-# Example: Importing the 1st and 3rd columns
-desired_columns_indices = [0, 29]
+def save_message(role: str, content: str, db_path: str = DB_PATH) -> None:
+    """Persist a conversation message in SQLite."""
+    if not content or not content.strip():
+        return
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        con.execute(
+            "INSERT INTO chat_history (role, content) VALUES (?, ?)",
+            (role, content.strip()),
+        )
+        con.commit()
 
-# # Read data from CSV and insert into SQLite table for the desired columns
-with open('contacts.csv', 'r', encoding='utf-8') as csvfile:
-    csvreader = csv.reader(csvfile)
-    for row in csvreader:
-        selected_data = [row[i] for i in desired_columns_indices]
-        cursor.execute(''' INSERT INTO contacts (id, 'name', 'mobile_no') VALUES (null, ?, ?);''', tuple(selected_data))
 
-# # Commit changes and close connection
-con.commit()
-con.close()
+def get_recent_history(limit: int = 20, db_path: str = DB_PATH) -> list[dict[str, str]]:
+    """Return recent chat messages in chronological order."""
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        rows = con.execute(
+            """
+            SELECT role, content FROM (
+                SELECT id, role, content FROM chat_history ORDER BY id DESC LIMIT ?
+            ) ORDER BY id ASC
+            """,
+            (limit,),
+        ).fetchall()
+    return [{"role": row[0], "content": row[1]} for row in rows]
 
-# query = "INSERT INTO contacts VALUES (null,'pawan', '1234567890', 'null')"
-# cursor.execute(query)
-# con.commit()
 
-# query = 'kunal'
-# query = query.strip().lower()
+def clear_history(db_path: str = DB_PATH) -> None:
+    """Clear stored conversation history."""
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        con.execute("DELETE FROM chat_history")
+        con.commit()
 
-# cursor.execute("SELECT mobile_no FROM contacts WHERE LOWER(name) LIKE ? OR LOWER(name) LIKE ?", ('%' + query + '%', query + '%'))
-# results = cursor.fetchall()
-# print(results[0][0])
+
+def get_setting(key: str, default: Optional[str] = None, db_path: str = DB_PATH) -> Optional[str]:
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        row = con.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else default
+
+
+def set_setting(key: str, value: str, db_path: str = DB_PATH) -> None:
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        con.execute(
+            """
+            INSERT INTO settings (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+            """,
+            (key, value),
+        )
+        con.commit()
+
+
+def get_all_settings(db_path: str = DB_PATH) -> dict[str, str]:
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        rows = con.execute("SELECT key, value FROM settings").fetchall()
+    return {row[0]: row[1] for row in rows}
+
+
+def add_contact(name: str, mobile_no: str, email: Optional[str] = None, db_path: str = DB_PATH) -> None:
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        con.execute(
+            "INSERT INTO contacts (name, mobile_no, email) VALUES (?, ?, ?)",
+            (name.strip(), mobile_no.strip(), email),
+        )
+        con.commit()
+
+
+def add_web_command(name: str, url: str, db_path: str = DB_PATH) -> None:
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        con.execute(
+            """
+            INSERT INTO web_command (name, url) VALUES (?, ?)
+            ON CONFLICT(name) DO UPDATE SET url = excluded.url
+            """,
+            (name.strip().lower(), url.strip()),
+        )
+        con.commit()
+
+
+def add_sys_command(name: str, path: str, db_path: str = DB_PATH) -> None:
+    init_db(db_path)
+    with get_connection(db_path) as con:
+        con.execute(
+            """
+            INSERT INTO sys_command (name, path) VALUES (?, ?)
+            ON CONFLICT(name) DO UPDATE SET path = excluded.path
+            """,
+            (name.strip().lower(), path.strip()),
+        )
+        con.commit()
+
+
+def import_contacts_from_csv(csv_path: str = "contacts.csv", db_path: str = DB_PATH) -> int:
+    """Import contacts from a CSV file into SQLite. Returns count of inserted rows."""
+    if not os.path.exists(csv_path):
+        print(f"CSV file not found: {csv_path}")
+        return 0
+
+    init_db(db_path)
+    inserted = 0
+    with open(csv_path, "r", encoding="utf-8", newline="") as csvfile:
+        reader = csv.reader(csvfile)
+        headers = next(reader, None)
+        if not headers:
+            return 0
+
+        lowered = [h.strip().lower() for h in headers]
+        name_idx = next((i for i, h in enumerate(lowered) if "name" in h), 0)
+        phone_idx = next(
+            (i for i, h in enumerate(lowered) if any(k in h for k in ("phone", "mobile", "number"))),
+            29 if len(headers) > 29 else (1 if len(headers) > 1 else 0),
+        )
+
+        with get_connection(db_path) as con:
+            cursor = con.cursor()
+            for row in reader:
+                if len(row) <= max(name_idx, phone_idx):
+                    continue
+                name = row[name_idx].strip()
+                mobile_no = row[phone_idx].strip()
+                if not name or not mobile_no:
+                    continue
+                cursor.execute(
+                    "INSERT INTO contacts (name, mobile_no) VALUES (?, ?)",
+                    (name, mobile_no),
+                )
+                inserted += 1
+            con.commit()
+
+    return inserted
+
+
+if __name__ == "__main__":
+    init_db()
+    count = import_contacts_from_csv()
+    print(f"Database initialized at {DB_PATH}. Imported {count} contacts.")

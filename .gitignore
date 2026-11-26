@@ -1,5 +1,10 @@
 /envjarvis
+.venv/
+venv/
+__pycache__/
+*.pyc
+.env
 contacts.csv
 zara.db
-/engine/__pycache__
-/engine/cookies.json
+engine/cookies.json
+.idea/

@@ -1,95 +1,90 @@
 $(document).ready(function () {
+    window.zaraAppendChat = function (message, rowClass, bubbleClass) {
+        var chatBox = document.getElementById("chat-canvas-body");
+        if (!chatBox || !message || message.trim() === "") {
+            return;
+        }
 
+        var row = document.createElement("div");
+        row.className = "row " + rowClass + " mb-4";
 
+        var wrapper = document.createElement("div");
+        wrapper.className = "width-size";
+
+        var bubble = document.createElement("div");
+        bubble.className = bubbleClass;
+        bubble.textContent = message;
+
+        wrapper.appendChild(bubble);
+        row.appendChild(wrapper);
+        chatBox.appendChild(row);
+
+        chatBox.scrollTop = chatBox.scrollHeight;
+    };
 
     // Display Speak Message
-    eel.expose(DisplayMessage)
+    eel.expose(DisplayMessage);
     function DisplayMessage(message) {
-
-        $(".siri-message li:first").text(message);
-        $('.siri-message').textillate('start');
-
+        var $li = $(".siri-message li:first");
+        if ($li.length > 0) {
+            $li.text(message);
+            $(".siri-message").textillate("start");
+        } else {
+            $(".siri-message").text(message);
+        }
     }
 
     // Display hood
-    eel.expose(ShowHood)
+    eel.expose(ShowHood);
     function ShowHood() {
         $("#Oval").attr("hidden", false);
         $("#SiriWave").attr("hidden", true);
     }
 
-    eel.expose(senderText)
+    eel.expose(senderText);
     function senderText(message) {
-        var chatBox = document.getElementById("chat-canvas-body");
-        if (message.trim() !== "") {
-            chatBox.innerHTML += `<div class="row justify-content-end mb-4">
-            <div class = "width-size">
-            <div class="sender_message">${message}</div>
-        </div>`; 
-    
-            // Scroll to the bottom of the chat box
-            chatBox.scrollTop = chatBox.scrollHeight;
-        }
+        window.zaraAppendChat(message, "justify-content-end", "sender_message");
     }
 
-    eel.expose(receiverText)
+    eel.expose(receiverText);
     function receiverText(message) {
-
-        var chatBox = document.getElementById("chat-canvas-body");
-        if (message.trim() !== "") {
-            chatBox.innerHTML += `<div class="row justify-content-start mb-4">
-            <div class = "width-size">
-            <div class="receiver_message">${message}</div>
-            </div>
-        </div>`; 
-    
-            // Scroll to the bottom of the chat box
-            chatBox.scrollTop = chatBox.scrollHeight;
+        window.zaraAppendChat(message, "justify-content-start", "receiver_message");
+        var respBox = document.getElementById("LastResponse");
+        if (respBox && message && message.trim() !== "") {
+            respBox.textContent = message;
+            respBox.hidden = false;
         }
-        
     }
 
-    
     // Hide Loader and display Face Auth animation
-    eel.expose(hideLoader)
+    eel.expose(hideLoader);
     function hideLoader() {
-
         $("#Loader").attr("hidden", true);
         $("#FaceAuth").attr("hidden", false);
-
     }
-    // Hide Face auth and display Face Auth success animation
-    eel.expose(hideFaceAuth)
-    function hideFaceAuth() {
 
+    // Hide Face auth and display Face Auth success animation
+    eel.expose(hideFaceAuth);
+    function hideFaceAuth() {
         $("#FaceAuth").attr("hidden", true);
         $("#FaceAuthSuccess").attr("hidden", false);
-
     }
-    // Hide success and display 
-    eel.expose(hideFaceAuthSuccess)
-    function hideFaceAuthSuccess() {
 
+    // Hide success and display greeting
+    eel.expose(hideFaceAuthSuccess);
+    function hideFaceAuthSuccess() {
         $("#FaceAuthSuccess").attr("hidden", true);
         $("#HelloGreet").attr("hidden", false);
-
     }
 
-
-    // Hide Start Page and display blob
-    eel.expose(hideStart)
+    // Hide Start Page and display orb
+    eel.expose(hideStart);
     function hideStart() {
-
         $("#Start").attr("hidden", true);
 
         setTimeout(function () {
             $("#Oval").addClass("animate__animated animate__zoomIn");
-
-        }, 1000)
-        setTimeout(function () {
             $("#Oval").attr("hidden", false);
-        }, 1000)
+        }, 1000);
     }
-
-
 });

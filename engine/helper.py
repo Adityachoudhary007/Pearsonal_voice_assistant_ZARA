@@ -1,54 +1,68 @@
-import os
 import re
+import shutil
+import subprocess
 import time
+from typing import Iterable, Optional
 
 
-def extract_yt_term(command):
-    # Define a regular expression pattern to capture the song name
-    pattern = r'play\s+(.*?)\s+on\s+youtube'
-    # Use re.search to find the match in the command
-    match = re.search(pattern, command, re.IGNORECASE)
-    # If a match is found, return the extracted song name; otherwise, return None
-    return match.group(1) if match else None
+def extract_yt_term(command: str) -> Optional[str]:
+    """Extract the search term from commands like 'play <song> on youtube' or '<song> on youtube'."""
+    if not command:
+        return None
+
+    match = re.search(r"play\s+(.*?)\s+on\s+youtube", command, re.IGNORECASE)
+    if match:
+        term = match.group(1).strip()
+        return term or None
+
+    match = re.search(r"^(.*?)\s+on\s+youtube$", command.strip(), re.IGNORECASE)
+    if match:
+        term = re.sub(r"^(search|find|watch)\s+", "", match.group(1).strip(), flags=re.IGNORECASE).strip()
+        return term or None
+
+    return None
 
 
-def remove_words(input_string, words_to_remove):
-    # Split the input string into words
+def remove_words(input_string: str, words_to_remove: Iterable[str]) -> str:
+    """Remove unwanted filler/command words case-insensitively."""
+    blocked = {word.lower() for word in words_to_remove}
     words = input_string.split()
-
-    # Remove unwanted words
-    filtered_words = [word for word in words if word.lower() not in words_to_remove]
-
-    # Join the remaining words back into a string
-    result_string = ' '.join(filtered_words)
-
-    return result_string
+    filtered_words = [word for word in words if word.lower() not in blocked]
+    return " ".join(filtered_words)
 
 
+def _run_adb(args: list[str]) -> bool:
+    """Run an adb command safely without shell interpolation."""
+    if not shutil.which("adb"):
+        print("ADB executable not found in PATH.")
+        return False
+    try:
+        subprocess.run(["adb", *args], check=False, timeout=10)
+        return True
+    except Exception as exc:
+        print(f"ADB command failed: {exc}")
+        return False
 
-# key events like receive call, stop call, go back
-def keyEvent(key_code):
-    command =  f'adb shell input keyevent {key_code}'
-    os.system(command)
+
+def keyEvent(key_code: int) -> None:
+    _run_adb(["shell", "input", "keyevent", str(key_code)])
     time.sleep(1)
 
-# Tap event used to tap anywhere on screen
-def tapEvents(x, y):
-    command =  f'adb shell input tap {x} {y}'
-    os.system(command)
+
+def tapEvents(x: int, y: int) -> None:
+    _run_adb(["shell", "input", "tap", str(x), str(y)])
     time.sleep(1)
 
-# Input Event is used to insert text in mobile
-def adbInput(message):
-    command =  f'adb shell input text "{message}"'
-    os.system(command)
+
+def adbInput(message: str) -> None:
+    _run_adb(["shell", "input", "text", message])
     time.sleep(1)
 
-# to go complete back
-def goback(key_code):
-    for i in range(6):
+
+def goback(key_code: int) -> None:
+    for _ in range(6):
         keyEvent(key_code)
 
-# To replace space in string with %s for complete message send
-def replace_spaces_with_percent_s(input_string):
-    return input_string.replace(' ', '%s')
+
+def replace_spaces_with_percent_s(input_string: str) -> str:
+    return input_string.replace(" ", "%s")

@@ -1,0 +1,15 @@
+eel>=0.16.0
+opencv-contrib-python>=4.8.0
+Pillow>=10.0.0
+numpy>=1.24.0
+pyttsx3>=2.90
+edge-tts>=6.1.12
+python-dotenv>=1.0.1
+truststore>=0.9.0
+requests>=2.31.0
+SpeechRecognition>=3.10.0
+PyAudio>=0.2.13
+PyAutoGUI>=0.9.54
+pywhatkit>=5.4
+pvporcupine>=2.2.0
+playsound==1.2.2

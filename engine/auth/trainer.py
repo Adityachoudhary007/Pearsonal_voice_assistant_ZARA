@@ -1,40 +1,53 @@
-import cv2
-import numpy as np
-from PIL import Image #pillow package
 import os
 
-path = 'engine\\auth\\samples' # Path for samples already taken
-
-recognizer = cv2.face.LBPHFaceRecognizer_create() # Local Binary Patterns Histograms
-detector = cv2.CascadeClassifier("engine\\auth\\haarcascade_frontalface_default.xml")
-#Haar Cascade classifier is an effective object detection approach
+import cv2
+import numpy as np
+from PIL import Image
 
 
-def Images_And_Labels(path): # function to fetch the images and labels
+def train_model() -> None:
+    samples_path = os.path.join("engine", "auth", "samples")
+    cascade_path = os.path.join("engine", "auth", "haarcascade_frontalface_default.xml")
+    trainer_dir = os.path.join("engine", "auth", "trainer")
+    os.makedirs(trainer_dir, exist_ok=True)
 
-    imagePaths = [os.path.join(path,f) for f in os.listdir(path)]     
-    faceSamples=[]
+    if not hasattr(cv2, "face"):
+        raise RuntimeError("cv2.face missing. Install 'opencv-contrib-python'.")
+
+    recognizer = cv2.face.LBPHFaceRecognizer_create()
+    detector = cv2.CascadeClassifier(cascade_path)
+
+    image_paths = [
+        os.path.join(samples_path, f)
+        for f in os.listdir(samples_path)
+        if f.lower().endswith((".jpg", ".jpeg", ".png"))
+    ]
+    face_samples = []
     ids = []
 
-    for imagePath in imagePaths: # to iterate particular image path
+    for image_path in image_paths:
+        gray_img = Image.open(image_path).convert("L")
+        img_arr = np.array(gray_img, "uint8")
 
-        gray_img = Image.open(imagePath).convert('L') # convert it to grayscale
-        img_arr = np.array(gray_img,'uint8') #creating an array
+        parts = os.path.basename(image_path).split(".")
+        if len(parts) < 3 or not parts[1].isdigit():
+            continue
+        face_id = int(parts[1])
 
-        id = int(os.path.split(imagePath)[-1].split(".")[1])
         faces = detector.detectMultiScale(img_arr)
+        for x, y, w, h in faces:
+            face_samples.append(img_arr[y : y + h, x : x + w])
+            ids.append(face_id)
 
-        for (x,y,w,h) in faces:
-            faceSamples.append(img_arr[y:y+h,x:x+w])
-            ids.append(id)
+    if not face_samples:
+        raise RuntimeError(f"No face samples found in {samples_path}.")
 
-    return faceSamples,ids
+    print("Training faces. Please wait...")
+    recognizer.train(face_samples, np.array(ids))
+    trainer_path = os.path.join(trainer_dir, "trainer.yml")
+    recognizer.write(trainer_path)
+    print(f"Model trained and saved to {trainer_path}.")
 
-print ("Training faces. It will take a few seconds. Wait ...")
 
-faces,ids = Images_And_Labels(path)
-recognizer.train(faces, np.array(ids))
-
-recognizer.write('engine\\auth\\trainer\\trainer.yml')  # Save the trained model as trainer.yml
-
-print("Model trained, Now we can recognize your face.")
+if __name__ == "__main__":
+    train_model()
